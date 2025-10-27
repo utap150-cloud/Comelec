@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>COMELEC POLOMOLOK Queue System</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <!-- Load Tone.js for soothing sounds on click -->
+    <script src="https://cdn.jsdelivr.net/npm/tone@14.7.71/build/Tone.min.js"></script>
+    <style>
+        /* Custom styles for the immersive, large-screen look */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a; /* Dark background for high contrast/professional look */
+            background-image: radial-gradient(at 0% 0%, #1e3a8a 0%, #0f172a 70%);
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+        }
+
+        /* Animation for the "NOW SERVING" display when it changes */
+        @keyframes scale-up {
+            0% { transform: scale(0.9) translateY(-10px); opacity: 0; }
+            50% { transform: scale(1.05) translateY(0); opacity: 1; }
+            100% { transform: scale(1) translateY(0); opacity: 1; }
+        }
+
+        .animate-scale-up {
+            animation: scale-up 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94); /* Smooth cubic-bezier */
+        }
+
+        /* Highlight box for the main display */
+        .serving-box {
+            background: rgba(255, 255, 255, 0.05); /* Semi-transparent white overlay */
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), inset 0 0 50px rgba(255, 255, 255, 0.1);
+            transition: all 0.5s ease-in-out;
+        }
+        
+        /* Responsive scaling for the main numbers */
+        #nowServingNumber {
+            /* BIGGER THAN USUAL */
+            font-size: clamp(140px, 25vw, 320px); 
+            line-height: 1;
+            /* Bright Yellow color with a subtle yellow shadow for maximum clarity */
+            color: #fcd34d; /* Tailwind yellow-300 */
+            text-shadow: 0 0 10px rgba(252, 211, 77, 0.5); 
+        }
+        
+        #windowNumber {
+            font-size: clamp(50px, 10vw, 120px);
+            line-height: 1;
+        }
+
+        /* Header text for COMELEC POLOMOLOK */
+        #header-title {
+            font-size: clamp(2rem, 5vw, 4rem); /* Responsive size, up to 4xl */
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+
+    <!-- Global State Object and Scripts -->
+    <script>
+        // --- Core Audio Logic (Tone.js) ---
+        let synth = null;
+        let audioContextStarted = false;
+
+        function setupAudio() {
+            if (audioContextStarted) return;
+            try {
+                // Initialize Tone.js components for a soothing chime sound
+                synth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sine" },
+                    envelope: {
+                        attack: 0.01,
+                        decay: 0.4,
+                        sustain: 0.01,
+                        release: 0.1
+                    }
+                }).toDestination();
+                
+                Tone.start();
+                audioContextStarted = true;
+                console.log("Audio Context Started.");
+            } catch (e) {
+                console.error("Could not start audio context:", e);
+            }
+        }
+
+        function playSoothingSound() {
+            if (!audioContextStarted) {
+                setupAudio(); // Try to start on first interaction
+                if (!audioContextStarted) return; // If still not started, skip sound
+            }
+            // Play a gentle major chord (C4, E4, G4)
+            const now = Tone.now();
+            synth.triggerAttackRelease(["C4", "E4", "G4"], "8n", now, 0.5); 
+        }
+
+        // --- Queue System Logic ---
+        const MAX_QUEUE_NUMBER = 50;
+        
+        // This is the SINGLE, global counter that increments regardless of which button is pressed.
+        let globalQueueCounter = 1;
+
+        // This object tracks the number currently displayed on the main screen.
+        let currentServing = {
+            number: '01', 
+            window: 1,
+        };
+
+        // Function to format the number (e.g., 1 -> 01)
+        function formatQueueNumber(num) {
+            // Pad to 2 digits
+            return String(num).padStart(2, '0');
+        }
+
+        // Function to update the date and time display
+        function updateDateTime() {
+            const now = new Date();
+            const dateOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+            const timeOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true };
+
+            document.getElementById('dateDisplay').textContent = now.toLocaleDateString('en-US', dateOptions);
+            document.getElementById('timeDisplay').textContent = now.toLocaleTimeString('en-US', timeOptions);
+        }
+
+        // Function to update the main serving display with animation
+        function updateServingDisplay() {
+            const numberEl = document.getElementById('nowServingNumber');
+            const windowEl = document.getElementById('windowNumber');
+
+            // 1. Play the sound
+            playSoothingSound();
+
+            // 2. Apply animation class to trigger the flip-in effect
+            numberEl.classList.remove('animate-scale-up');
+            windowEl.classList.remove('animate-scale-up');
+            
+            // Force reflow/repaint to restart animation
+            void numberEl.offsetWidth; 
+            void windowEl.offsetWidth;
+
+            numberEl.textContent = currentServing.number;
+            windowEl.textContent = currentServing.window;
+            
+            numberEl.classList.add('animate-scale-up');
+            windowEl.classList.add('animate-scale-up');
+        }
+
+        // Function called by the control buttons to advance the queue
+        function advanceQueue(windowId) {
+            // 1. Get the number to be served (current global counter value)
+            const numberToServe = globalQueueCounter;
+            
+            // 2. Extract the window number from the button ID
+            const windowNum = parseInt(windowId.split('-')[1]);
+            
+            // 3. Update the main serving display state
+            currentServing.number = formatQueueNumber(numberToServe);
+            currentServing.window = windowNum;
+            
+            updateServingDisplay();
+
+            // 4. Increment the global counter for the next customer
+            globalQueueCounter++;
+            if (globalQueueCounter > MAX_QUEUE_NUMBER) {
+                globalQueueCounter = 1;
+            }
+
+            // 5. Update ALL control panel buttons with the NEW next number
+            const nextNumForDisplay = formatQueueNumber(globalQueueCounter);
+            
+            for (let i = 1; i <= 3; i++) {
+                document.getElementById(`btn-window-${i}`).innerHTML = `
+                    <span class="text-sm">Window ${i}</span> 
+                    <span class="block text-xs font-normal opacity-80">(Next: ${nextNumForDisplay})</span>
+                `;
+            }
+        }
+
+
+        // --- Initialization ---
+
+        window.onload = function() {
+            // 1. Start real-time clock
+            updateDateTime();
+            setInterval(updateDateTime, 1000);
+
+            // 2. Initial display setup
+            updateServingDisplay();
+
+            // 3. Initialize control button texts (They all show the same starting number)
+            const initialNextNum = formatQueueNumber(globalQueueCounter);
+            for (let i = 1; i <= 3; i++) {
+                document.getElementById(`btn-window-${i}`).innerHTML = `
+                    <span class="text-sm">Window ${i}</span> 
+                    <span class="block text-xs font-normal opacity-80">(Next: ${initialNextNum})</span>
+                `;
+            }
+            
+            // 4. Optional: Prepare audio (will fully start on first click)
+            setupAudio();
+        }
+    </script>
+    
+    <!-- HEADER: System Title, Date/Time, and Weather -->
+    <header class="flex flex-col sm:flex-row justify-between items-start p-6 bg-gray-900/80 rounded-xl shadow-2xl mb-8 border-t-4 border-blue-500">
+        <!-- Title and Logo (BIGGER and more immersive) -->
+        <div class="text-white text-center sm:text-left mb-4 sm:mb-0">
+            <h1 id="header-title" class="font-black text-blue-400 uppercase tracking-widest leading-tight" 
+                style="text-shadow: 0 0 15px rgba(59, 130, 246, 0.5);">
+                COMELEC POLOMOLOK
+            </h1>
+            <p class="text-sm text-gray-400">Efficient Citizen Services</p>
+        </div>
+        
+        <!-- Date/Time & Weather Block -->
+        <div class="w-full sm:w-auto flex flex-col items-end text-gray-200 font-semibold text-sm sm:text-lg space-y-2">
+            <!-- Date and Time -->
+            <div class="flex flex-col items-end">
+                <span id="dateDisplay" class="block text-base"></span>
+                <!-- Kept time yellow as it looks good for time -->
+                <span id="timeDisplay" class="block font-extrabold text-2xl text-yellow-300"></span>
+            </div>
+
+            <!-- Weather Forecast (Mock data from search results) -->
+            <div class="flex items-center space-x-2 bg-gray-800/50 p-2 rounded-lg">
+                <!-- Icon: Thunderstorm/Rain -->
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-blue-300" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M17 14c-1.35 0-2.61-.56-3.53-1.57C12.56 11.45 12 10.19 12 8.83v-.03c0-.98-.38-1.92-1.07-2.6L10.3 5.4l-.84.84c.38.64.6 1.39.6 2.18 0 1.93-1.57 3.5-3.5 3.5h-.03c-1.12 0-2.19-.53-2.91-1.43L4.6 10.2l-.7-.7c.92.8 2.05 1.3 3.25 1.3h.03c1.35 0 2.61.56 3.53 1.57.92 1.01 1.47 2.27 1.47 3.63v.03c0 1.45.62 2.76 1.63 3.68l.84.77.7-.7c-.92-.8-1.47-1.93-1.47-3.15h-.03zM14 1c-2.31 0-4.45 1.25-5.5 3.32-.23.44-.06 1 .38 1.23.44.23 1 .06 1.23-.38C10.66 4.3 12.23 3.5 14 3.5c1.77 0 3.34.8 4.39 2.17.23.44.79.61 1.23.38.44-.23.61-.79.38-1.23C18.45 2.25 16.31 1 14 1z"/>
+                </svg>
+                <div class="flex flex-col text-right">
+                    <span class="block text-xs uppercase text-gray-400">Polomolok Weather</span>
+                    <span class="block font-bold text-sm">31°C Hi / 24°C Lo</span>
+                    <span class="block text-xs text-blue-300">Heavy Thunderstorm</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN DISPLAY: NOW SERVING -->
+    <main class="flex-grow flex items-center justify-center p-4">
+        <div class="serving-box p-8 sm:p-12 md:p-20 rounded-3xl w-full max-w-5xl text-center">
+            <h1 class="text-white text-4xl sm:text-6xl font-extrabold mb-8 uppercase tracking-widest text-shadow-xl" 
+                style="text-shadow: 0 0 10px rgba(255, 255, 255, 0.3);">
+                NOW SERVING
+            </h1>
+            
+            <!-- Ticket Number (Bigger and Clearer, now yellow) -->
+            <div id="nowServingNumber" class="font-black drop-shadow-xl">
+                01
+            </div>
+
+            <div class="flex flex-col justify-center items-center mt-10">
+                <h2 class="text-gray-300 text-xl sm:text-3xl font-semibold mb-3 uppercase tracking-wider">
+                    Please Proceed to Window
+                </h2>
+                <!-- Window Number -->
+                <div id="windowNumber" class="bg-blue-600 text-white font-extrabold rounded-2xl py-4 px-10 shadow-2xl border-b-8 border-blue-800 leading-none">
+                    1
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- CONTROL PANEL: Subtle Staff View Footer -->
+    <footer id="control-footer" 
+            class="p-3 sm:p-4 bg-gray-900/80 rounded-xl shadow-2xl mt-4 sm:mt-8 border-b-4 border-yellow-500 opacity-50 hover:opacity-100 transition duration-300">
+        <h3 class="text-lg font-bold text-gray-400 mb-3 text-center">Control Panel (Staff Use Only)</h3>
+        <div class="flex flex-col sm:flex-row justify-center space-y-2 sm:space-y-0 sm:space-x-4">
+            
+            <!-- Window 1 Button (Smaller text, less padding) -->
+            <button id="btn-window-1" onclick="advanceQueue('window-1')" 
+                    class="flex-1 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white font-bold py-2 px-3 rounded-lg shadow-md transform transition duration-150 ease-in-out hover:scale-[1.02] active:scale-[0.98] text-center">
+                <span class="text-sm">Window 1</span> 
+                <span class="block text-xs font-normal opacity-80">(Next: 01)</span>
+            </button>
+
+            <!-- Window 2 Button (Smaller text, less padding) -->
+            <button id="btn-window-2" onclick="advanceQueue('window-2')" 
+                    class="flex-1 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white font-bold py-2 px-3 rounded-lg shadow-md transform transition duration-150 ease-in-out hover:scale-[1.02] active:scale-[0.98] text-center">
+                <span class="text-sm">Window 2</span>
+                <span class="block text-xs font-normal opacity-80">(Next: 01)</span>
+            </button>
+
+            <!-- Window 3 Button (Smaller text, less padding) -->
+            <button id="btn-window-3" onclick="advanceQueue('window-3')" 
+                    class="flex-1 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white font-bold py-2 px-3 rounded-lg shadow-md transform transition duration-150 ease-in-out hover:scale-[1.02] active:scale-[0.98] text-center">
+                <span class="text-sm">Window 3</span>
+                <span class="block text-xs font-normal opacity-80">(Next: 01)</span>
+            </button>
+        </div>
+        <p class="text-center text-xs text-gray-500 mt-2">Queue numbers loop back to 01 after reaching 50.</p>
+    </footer>
+
+</body>
+</html>
+
